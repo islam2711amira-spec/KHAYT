@@ -1573,7 +1573,7 @@
 
     function parseFirebaseInput(raw) {
       const txt = (raw || '').trim();
-      const urlM = txt.match(/https:\/\/[a-zA-Z0-9-]+\.(?:firebaseio\.com|firebasedatabase\.app)\/?/);
+      const urlM = txt.match(/https:\/\/[a-zA-Z0-9.-]+\.(?:firebaseio\.com|firebasedatabase\.app)\/?/);
       if (!urlM) return null;
       const apiM = txt.match(/apiKey\s*[:=]\s*["']([^"']+)["']/);
       const projM = txt.match(/projectId\s*[:=]\s*["']([^"']+)["']/);
