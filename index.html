@@ -260,6 +260,8 @@
     .badge.brown { background: #F1E8E4; color: var(--brown); border-color: #D9C4BC; }
     .badge.amber { background: var(--amber-soft); color: #92400E; border-color: #FCD34D; }
     .badge.danger { background: var(--danger-soft); color: var(--danger); border-color: #FECACA; }
+    .badge.blue { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+    .badge.purple { background: #F5F3FF; color: #6D28D9; border-color: #DDD6FE; }
 
     .rec-lines { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 6px 9px; font-size: 11px; display: flex; flex-direction: column; gap: 3px; }
     .rec-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 5px; border-top: 1px dashed var(--border); font-size: 11px; color: var(--muted); gap: 6px; flex-wrap: wrap; }
@@ -661,6 +663,14 @@
               <option value="returned">مرتجعات</option>
             </select>
             <select id="salFPartner" onchange="renderSales()"><option value="">كل الشركاء</option></select>
+            <select id="salFStage" class="full" onchange="renderSales()">
+              <option value="all">كل مراحل التنفيذ</option>
+              <option value="pending">⏳ قيد التنفيذ (لم يُسلّم بعد)</option>
+              <option value="reserved">🟡 محجوز</option>
+              <option value="preparing">🔵 جاري التجهيز</option>
+              <option value="shipped">🟣 اتشحن</option>
+              <option value="delivered">🟢 تم التسليم</option>
+            </select>
           </div>
         </div>
         <div id="salesList" class="item-list"></div>
@@ -1024,6 +1034,7 @@
         </div>
         <div id="salRecHint" style="margin-top:6px;font-size:11.5px;font-weight:800;color:var(--amber);"></div>
       </div>
+      <div class="form-group"><label class="form-label">📦 مرحلة تنفيذ الطلب</label><select id="salStage"><option value="reserved">🟡 محجوز</option><option value="preparing">🔵 جاري التجهيز</option><option value="shipped">🟣 اتشحن</option><option value="delivered">🟢 تم التسليم</option></select></div>
       <div class="form-group"><label class="form-label">ملاحظات / العنوان</label><input type="text" id="salNote" placeholder="العنوان أو تفاصيل التصميم..." /></div>
       <button class="btn btn-burgundy btn-block" onclick="saveSaleOrder()">💾 تأكيد البيع وخصم المخزون</button>
     </div>
@@ -1212,6 +1223,14 @@
       'رمادي':'#9CA3AF','أصفر':'#EAB308','بينك':'#F4B6C2','زيتوني':'#556B2F',
       'بترولي':'#134E5E','أوف وايت':'#F5F0E6','أبيض':'#FFFFFF'
     };
+
+    const ORDER_STAGES = [
+      { key: 'reserved',  label: '🟡 محجوز',        short: 'محجوز',        cls: 'amber',  next: 'preparing', nextLabel: '⬅️ جاري التجهيز' },
+      { key: 'preparing', label: '🔵 جاري التجهيز', short: 'جاري التجهيز', cls: 'blue',   next: 'shipped',   nextLabel: '⬅️ اتشحن' },
+      { key: 'shipped',   label: '🟣 اتشحن',        short: 'اتشحن',        cls: 'purple', next: 'delivered', nextLabel: '✅ تم التسليم' },
+      { key: 'delivered', label: '🟢 تم التسليم',   short: 'تم التسليم',   cls: 'olive',  next: null,        nextLabel: '' }
+    ];
+    function getStageInfo(k) { return ORDER_STAGES.find(x => x.key === k) || ORDER_STAGES[0]; }
 
     const PERM_DEFS = [
       { key: 'viewProfitsAndReports', label: '📊 رؤية صافي الأرباح والتقارير والمركز المالي' },
@@ -2260,6 +2279,7 @@
       document.getElementById('salBrandShip').value = '0';
       document.getElementById('salDiscount').value = '0';
       document.getElementById('salPaidNow').value = '0';
+      document.getElementById('salStage').value = 'reserved';
       populateSaleModels();
       renderSaleDraft(true);
       document.getElementById('saleModal').classList.add('open');
@@ -2379,7 +2399,7 @@
         customerShipping: st.custShip, brandShipping: st.brandShip, discount: st.discount,
         paidNow: round2(paidNow), walletId: document.getElementById('salWallet').value,
         note: document.getElementById('salNote').value.trim(),
-        status: 'active', payments: {}, createdBy: currentUser().name, createdAt: new Date().toISOString()
+        status: 'active', fulfillmentStage: document.getElementById('salStage').value || 'reserved', payments: {}, createdBy: currentUser().name, createdAt: new Date().toISOString()
       };
       persistNode('sales', rec.id, rec);
 
@@ -2414,6 +2434,29 @@
       refreshUI();
     }
 
+    function advanceSaleStage(id) {
+      if (!can('addSales')) { toast('ليس لديك صلاحية تحديث حالة الطلب'); return; }
+      const s = state.sales[id]; if (!s) return;
+      const cur = getStageInfo(s.fulfillmentStage || 'reserved');
+      if (!cur.next) return;
+      const nxt = getStageInfo(cur.next);
+      persistNode('sales', id, { ...s, fulfillmentStage: nxt.key });
+      logAudit('تحديث مرحلة طلب', `${s.customer}: ${cur.short} ← ${nxt.short}`);
+      toast(`تم نقل طلب ${s.customer} إلى: ${nxt.label}`);
+      refreshUI();
+    }
+
+    function cycleSaleStage(id) {
+      if (!can('addSales')) return;
+      const s = state.sales[id]; if (!s) return;
+      const idx = ORDER_STAGES.findIndex(x => x.key === (s.fulfillmentStage || 'reserved'));
+      const nxt = ORDER_STAGES[(idx + 1) % ORDER_STAGES.length];
+      persistNode('sales', id, { ...s, fulfillmentStage: nxt.key });
+      logAudit('تحديث مرحلة طلب', `${s.customer} ← ${nxt.short}`);
+      toast(`مرحلة الطلب: ${nxt.label}`);
+      refreshUI();
+    }
+
     function renderSales() {
       fillSelect('salFPartner', partnerNames(), 'كل الشركاء');
       document.getElementById('btnNewSale').style.display = can('addSales') ? 'flex' : 'none';
@@ -2425,25 +2468,29 @@
       document.getElementById('salSumProf').textContent = `${fmt(fin.salesGrossProfit)} ج.م`;
       document.getElementById('salSumRec').textContent = `الآجل: ${fmt(fin.custRec)} ج.م`;
 
-      const q = document.getElementById('salSearch').value.trim().toLowerCase(), fSt = document.getElementById('salFStatus').value, fP = document.getElementById('salFPartner').value;
+      const q = document.getElementById('salSearch').value.trim().toLowerCase(), fSt = document.getElementById('salFStatus').value, fP = document.getElementById('salFPartner').value, fStage = document.getElementById('salFStage').value;
       const list = objVals(state.sales).filter(s => {
         const st = getSaleTotals(s);
         if (fSt === 'deferred' && (s.status === 'returned' || st.remaining <= 0.01)) return false;
         if (fSt === 'paid' && (s.status === 'returned' || st.remaining > 0.01)) return false;
         if (fSt === 'returned' && s.status !== 'returned') return false;
         if (fP && s.createdBy !== fP) return false;
+        const stg = s.fulfillmentStage || 'reserved';
+        if (fStage === 'pending' && (s.status === 'returned' || stg === 'delivered')) return false;
+        if (fStage !== 'all' && fStage !== 'pending' && (s.status === 'returned' || stg !== fStage)) return false;
         if (q && ![s.customer, s.phone, s.channel, s.note, ...(s.items||[]).map(i=>i.model+' '+i.color)].join(' ').toLowerCase().includes(q)) return false;
         return true;
       }).sort((a,b) => (b.date + (b.createdAt||'')).localeCompare(a.date + (a.createdAt||'')));
 
       document.getElementById('salesList').innerHTML = list.length ? list.map(s => {
-        const st = getSaleTotals(s), isRet = s.status === 'returned';
+        const st = getSaleTotals(s), isRet = s.status === 'returned', stgInfo = getStageInfo(s.fulfillmentStage || 'reserved');
         const lines = (s.items || []).map(it => `<div>• <b>${esc(it.model)}</b> (${esc(it.color)} - ${esc(it.size)}) × ${it.qty} @ ${fmt(it.unitPrice)} ج.م ${it.hasPrint?'<span class="badge burgundy">DTF</span>':''}</div>`).join('');
         return `<div class="rec-card ${isRet?'returned':(st.remaining>0.01?'amber':'burgundy')}">
           <div class="rec-top"><div><div class="rec-title">👤 ${esc(s.customer)} ${isRet?'<span class="badge danger">مرتجع</span>':''}</div><div style="font-size:11px;color:var(--muted);">📅 ${esc(s.date)} • ${esc(s.channel||'')} ${s.phone?'• '+esc(s.phone):''}</div></div><div class="rec-amt burgundy">${fmt(st.grandTotal)} ج.م</div></div>
           <div class="badges">
             ${can('viewProfitsAndReports') ? `<span class="badge olive">📈 ربح: ${fmt(st.profit)} ج.م</span>` : ''}
             <span class="badge">💳 ${esc(walletName(s.walletId))}</span>
+            ${!isRet ? `<span class="badge ${stgInfo.cls}" style="cursor:pointer;" onclick="cycleSaleStage('${s.id}')" title="اضغط لتغيير المرحلة">${stgInfo.label}</span>` : ''}
             ${!isRet ? (st.remaining > 0.01 ? `<span class="badge amber">⏳ آجل: ${fmt(st.remaining)} ج.م</span>` : `<span class="badge olive">✅ مدفوع</span>`) : ''}
             <span class="badge">✍️ ${esc(s.createdBy||'')}</span>
           </div>
@@ -2451,6 +2498,7 @@
           <div class="rec-footer">
             <span>المحصّل: ${fmt(st.paidTotal)} ج.م</span>
             <div class="rec-actions">
+              ${!isRet && stgInfo.next && can('addSales') ? `<button class="mini-btn burgundy" onclick="advanceSaleStage('${s.id}')">${stgInfo.nextLabel}</button>` : ''}
               ${!isRet && st.remaining > 0.01 && can('addSales') ? `<button class="mini-btn olive" onclick="openPayModal('sale','${s.id}')">💰 تحصيل</button>` : ''}
               ${can('returnSales') ? `<button class="mini-btn" onclick="toggleReturnOrder('${s.id}')">${isRet?'إلغاء المرتجع':'↩️ مرتجع'}</button>` : ''}
               ${can('deleteRecords') ? `<button class="mini-btn danger" onclick="moveToTrash('sales','${s.id}','بيعة ${esc(s.customer)}',${st.grandTotal})">حذف</button>` : ''}
