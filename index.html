@@ -910,7 +910,7 @@
           <div class="grid-2" style="margin-bottom:8px;">
             <button class="btn btn-olive" onclick="exportBackup()">⬇️ حفظ نسخة JSON</button>
             <button class="btn btn-outline" onclick="adminRestoreClick()">⬆️ استعادة نسخة</button>
-            <input type="file" id="restoreFile" accept=".json" style="display:none;" onchange="importBackup(event)" />
+            <input type="file" id="restoreFile" accept=".json,application/json,*/*" style="display:none;" onchange="importBackup(event)" />
           </div>
           <div class="grid-2">
             <button class="btn btn-brown" onclick="loadDemoData()">✨ بيانات تجريبية</button>
@@ -3123,15 +3123,19 @@
     // Admin Backup / Restore / Demo / Wipe
     function downloadBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 400); }
     function exportBackup() { downloadBlob(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), `نسخة_احتياطية_خيط_${todayISO()}.json`); toast('تم حفظ النسخة الاحتياطية 💾'); }
-    function adminRestoreClick() { if (requireAdminPin('استعادة نسخة احتياطية')) document.getElementById('restoreFile').click(); }
+    function adminRestoreClick() {
+      if (!isAdmin()) { toast('هذا الإجراء مخصص لمدير التطبيق فقط'); return; }
+      document.getElementById('restoreFile').click();
+    }
     function importBackup(e) {
       const f = e.target.files[0]; if (!f) return;
+      if (!requireAdminPin('استعادة نسخة احتياطية')) { e.target.value = ''; return; }
       const r = new FileReader();
       r.onload = ev => {
         try {
           state = normalizeState(JSON.parse(ev.target.result));
           persistFullCloud(); logAudit('استعادة نسخة', 'تم استعادة نسخة احتياطية كاملة'); refreshUI(); toast('تمت الاستعادة بنجاح ✓');
-        } catch { toast('ملف غير صالح'); }
+        } catch { toast('ملف غير صالح — تأكد أنه ملف JSON'); }
       };
       r.readAsText(f); e.target.value = '';
     }
